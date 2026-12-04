@@ -185,6 +185,143 @@ function patchKnexMigrator(stagingDir) {
   }
 }
 
+function patchModuleSyncExports(stagingDir) {
+  // Bun 1.4.5 supports require(esm), but its package.json `exports` resolver does not yet
+  // match Node 22.12+'s `"module-sync"` condition. Wherever a package declares `"module-sync"`
+  // without `"require"` (notably `file-type@21.3.4`, used on every image upload), mirror
+  // `"module-sync"` into `"require"` so CJS `require()` resolves cleanly under Bun.
+  const patchObj = (node) => {
+    if (!node || typeof node !== 'object' || Array.isArray(node)) return false;
+    let changed = false;
+    if (
+      typeof node['module-sync'] === 'string' &&
+      node.require === undefined
+    ) {
+      node.require = node['module-sync'];
+      changed = true;
+    }
+    for (const val of Object.values(node)) {
+      if (patchObj(val)) changed = true;
+    }
+    return changed;
+  };
+
+  let patchedCount = 0;
+  walk(path.join(stagingDir, 'node_modules'), (fullPath, entry) => {
+    if (!entry.isFile() || entry.name !== 'package.json') return;
+    let raw;
+    try {
+      raw = fs.readFileSync(fullPath, 'utf8');
+    } catch {
+      return;
+    }
+    if (!raw.includes('"module-sync"')) return;
+    const pkg = JSON.parse(raw);
+    if (pkg.exports && patchObj(pkg.exports)) {
+      fs.writeFileSync(fullPath, JSON.stringify(pkg, null, 2) + '\n', 'utf8');
+      patchedCount += 1;
+      console.log(
+        `[bundle-ghost] Added "require" fallback for "module-sync" exports in ${path.relative(stagingDir, fullPath)}`,
+      );
+    }
+  });
+
+  if (patchedCount === 0) {
+    throw new Error('Expected to patch module-sync exports in file-type/package.json');
+  }
+}
+
+function scrubExternalDefaultAssets(stagingDir) {
+  // Remove default external static.ghost.org image URLs from initial settings & fixtures
+  // so Ghost makes zero outbound network requests in offline Dopame OS environments.
+  const defaultSettingsPath = path.join(
+    stagingDir,
+    'core',
+    'server',
+    'data',
+    'schema',
+    'default-settings',
+    'default-settings.json',
+  );
+  if (fs.existsSync(defaultSettingsPath)) {
+    const raw = fs.readFileSync(defaultSettingsPath, 'utf8');
+    const updated = raw.replace(
+      /"https:\/\/static\.ghost\.org\/[^"]*"/g,
+      '""',
+    );
+    if (updated !== raw) {
+      fs.writeFileSync(defaultSettingsPath, updated, 'utf8');
+      console.log('[bundle-ghost] Scrubbed external static.ghost.org URLs in default-settings.json');
+    }
+  }
+
+  const fixturesPath = path.join(
+    stagingDir,
+    'core',
+    'server',
+    'data',
+    'schema',
+    'fixtures',
+    'fixtures.json',
+  );
+  if (fs.existsSync(fixturesPath)) {
+    const raw = fs.readFileSync(fixturesPath, 'utf8');
+    const updated = raw.replace(
+      /"feature_image":\s*"https:\/\/static\.ghost\.org\/[^"]*"/g,
+      '"feature_image": null',
+    );
+    if (updated !== raw) {
+      fs.writeFileSync(fixturesPath, updated, 'utf8');
+      console.log('[bundle-ghost] Scrubbed external static.ghost.org URLs in fixtures.json');
+    }
+  }
+
+  // Offline-harden built React Admin assets (eliminate fonts.bunny.net, ghost.org/changelog.json,
+  // static.ghost.org orb images, and suppress expected SessionExpiredError console.error noise).
+  const adminAssetsDir = path.join(stagingDir, 'core', 'built', 'admin', 'assets');
+  if (fs.existsSync(adminAssetsDir)) {
+    let cssPatched = 0;
+    let jsOfflinePatched = 0;
+    let sessionErrPatched = 0;
+    for (const file of fs.readdirSync(adminAssetsDir)) {
+      const fullPath = path.join(adminAssetsDir, file);
+      if (file.endsWith('.css') && file.startsWith('custom-fonts-')) {
+        const raw = fs.readFileSync(fullPath, 'utf8');
+        const updated = raw.replace(/@import\s+"https:\/\/fonts\.bunny\.net\/[^"]+";?/g, '');
+        if (updated !== raw) {
+          fs.writeFileSync(fullPath, updated, 'utf8');
+          cssPatched += 1;
+        }
+      } else if (file.endsWith('.js')) {
+        let raw = fs.readFileSync(fullPath, 'utf8');
+        let changed = false;
+        if (raw.includes('https://ghost.org/changelog.json') || raw.includes('https://static.ghost.org/v4.0.0/images/ghost-orb-')) {
+          raw = raw
+            .replace(/https:\/\/ghost\.org\/changelog\.json/g, '/api/dopame/changelog.json')
+            .replace(/https:\/\/static\.ghost\.org\/v4\.0\.0\/images\/ghost-orb-\d+\.png/g, '/api/dopame/ghost-orb.svg');
+          changed = true;
+          jsOfflinePatched += 1;
+        }
+        const sessionErrRe = /if\(console\.error\((\w+)\),(\w+)\(\)&&!\(\1 instanceof (\w+)\)/g;
+        if (sessionErrRe.test(raw)) {
+          raw = raw.replace(
+            sessionErrRe,
+            'if(!($1 instanceof $3)&&console.error($1),$2()&&!($1 instanceof $3)',
+          );
+          changed = true;
+          sessionErrPatched += 1;
+        }
+        if (changed) {
+          fs.writeFileSync(fullPath, raw, 'utf8');
+        }
+      }
+    }
+    console.log(
+      `[bundle-ghost] Offline-hardened Admin assets: css=${cssPatched}, jsUrls=${jsOfflinePatched}, sessionErrGuard=${sessionErrPatched}`,
+    );
+  }
+}
+
 function stripExtraNoise(stagingDir) {
   // prune.mts keeps itself (scripts/prune.mts); remove it after pruning so no .mts remains
   const pruneSelf = path.join(stagingDir, 'scripts', 'prune.mts');
@@ -382,6 +519,8 @@ function main() {
     removeBinAndResolveSymlinks(stagingDir);
     injectBetterSqlite3Shim(stagingDir);
     patchKnexMigrator(stagingDir);
+    patchModuleSyncExports(stagingDir);
+    scrubExternalDefaultAssets(stagingDir);
     auditBundle(stagingDir);
 
     // Atomically swap into ./vendor/ghost

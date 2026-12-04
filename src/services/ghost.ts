@@ -323,10 +323,10 @@ export class GhostService {
       },
       portal: { url: false },
       sodoSearch: { url: false, styles: false },
-      announcementBar: { url: false },
-      comments: { url: false },
-      adminToolbar: { url: false },
-      signupForm: { url: false },
+      announcementBar: { url: '/api/dopame/noop.js' },
+      comments: { url: '/api/dopame/noop.js' },
+      adminToolbar: { url: '/api/dopame/noop.js' },
+      signupForm: { url: '/api/dopame/noop.js' },
       ...(disableImageOpt
         ? {
             imageOptimization: {
@@ -379,10 +379,10 @@ export class GhostService {
       portal__url: 'false',
       sodoSearch__url: 'false',
       sodoSearch__styles: 'false',
-      announcementBar__url: 'false',
-      comments__url: 'false',
-      adminToolbar__url: 'false',
-      signupForm__url: 'false',
+      announcementBar__url: '/api/dopame/noop.js',
+      comments__url: '/api/dopame/noop.js',
+      adminToolbar__url: '/api/dopame/noop.js',
+      signupForm__url: '/api/dopame/noop.js',
       ...(disableImageOpt
         ? {
             imageOptimization__resize: 'false',

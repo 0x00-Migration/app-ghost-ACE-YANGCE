@@ -232,6 +232,38 @@ const server = Bun.serve({
       });
     }
 
+    if (url.pathname === '/api/dopame/noop.js') {
+      return new Response('/* disabled in local-first Dopame OS mode */\n', {
+        status: 200,
+        headers: {
+          'content-type': 'application/javascript; charset=utf-8',
+          'cache-control': 'public, max-age=86400',
+        },
+      });
+    }
+
+    if (url.pathname === '/api/dopame/changelog.json') {
+      return Response.json(
+        { entries: [] },
+        { headers: { 'cache-control': 'public, max-age=3600' } },
+      );
+    }
+
+    if (url.pathname === '/api/dopame/ghost-orb.svg') {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+        <defs><linearGradient id="o" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#15171a"/><stop offset="100%" stop-color="#4b5563"/></linearGradient></defs>
+        <circle cx="32" cy="32" r="26" fill="none" stroke="url(#o)" stroke-width="5"/>
+        <circle cx="32" cy="32" r="18" fill="none" stroke="#9ca3af" stroke-width="2" opacity="0.5"/>
+      </svg>`;
+      return new Response(svg, {
+        status: 200,
+        headers: {
+          'content-type': 'image/svg+xml; charset=utf-8',
+          'cache-control': 'public, max-age=86400',
+        },
+      });
+    }
+
     if (!ghost.isReady()) {
       const accept = request.headers.get('accept') || '';
       const isHtmlNav =
