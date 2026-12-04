@@ -9,7 +9,7 @@
 | Gate / Criterion | Result | Evidence |
 | --- | --- | --- |
 | Upstream License & Attribution | **PASS** | Root `LICENSE` preserves Ghost Foundation MIT License; `README.md` attributes `TryGhost/Ghost` @ `f66686e` (`6.81.0-rc.0`). |
-| Zero Secrets / Host Paths | **PASS** | `git ls-files` scan confirmed **0 `/Users/` paths** and **0 hardcoded admin passwords/secrets/tokens** in application source. |
+| Zero Secrets / Host Paths | **PASS** | `git ls-files` scan confirmed **0 local host absolute paths** and **0 hardcoded admin passwords/secrets/tokens** in application source. |
 | Pure-JS `better-sqlite3` -> `bun:sqlite` Shim | **PASS** | `bun run test`: **7 pass, 0 fail (58 assertions)** covering core API, pragmas, BigInt binding, Knex 3.3.0 DDL/transactions, Ghost `better-sqlite3-patches.js`, and normalized SQLite error codes. |
 | Native Addon Hygiene | **PASS** | **`0` V8 `.node` addons**, **`0` `better_sqlite3.node`**, **`0` symlinks**, **`0` unpruned `.ts` files**, exactly **`1` Linux x64 N-API `.node`** (`@img/sharp-linux-x64` v0.35.5 / `libvips 8.18.7`), verified natively in read-only `ubuntu:24.04` (`linux/amd64`). |
 | Dopame OS Packaging Checks | **PASS** | `acdev check --platform linux`: **0 errors, 0 warnings**; `acdev build`: `.acde/` built cleanly (~67.0 MiB archive, **0 `docs/` files packaged**); `acdev doctor`: **0 errors**. |
