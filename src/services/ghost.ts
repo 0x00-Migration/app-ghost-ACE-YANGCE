@@ -9,6 +9,7 @@ export type GhostLifecycleState = 'idle' | 'starting' | 'ready' | 'stopping' | '
 export interface GhostHealthSnapshot {
   status: GhostLifecycleState;
   ready: boolean;
+  setupComplete: boolean;
   pid: number | null;
   port: number | null;
   publicUrl: string;
@@ -23,6 +24,13 @@ export interface GhostHealthSnapshot {
     bytes: number;
     tables: number;
     migrations: number;
+  };
+  counts: {
+    posts: number;
+    pages: number;
+    tags: number;
+    members: number;
+    users: number;
   };
   images: {
     dir: string;
@@ -156,32 +164,61 @@ function countDirFiles(dir: string): { count: number; totalBytes: number } {
   return { count, totalBytes };
 }
 
-function inspectSqlite(dbPath: string): GhostHealthSnapshot['sqlite'] {
+let lastGoodSqlite: {
+  sqlite: GhostHealthSnapshot['sqlite'];
+  counts: GhostHealthSnapshot['counts'];
+} | null = null;
+
+function inspectSqlite(dbPath: string): {
+  sqlite: GhostHealthSnapshot['sqlite'];
+  counts: GhostHealthSnapshot['counts'];
+} {
+  const emptyCounts = { posts: 0, pages: 0, tags: 0, members: 0, users: 0 };
   if (!fs.existsSync(dbPath)) {
-    return { path: dbPath, exists: false, bytes: 0, tables: 0, migrations: 0 };
+    return {
+      sqlite: { path: dbPath, exists: false, bytes: 0, tables: 0, migrations: 0 },
+      counts: emptyCounts,
+    };
   }
   let bytes = 0;
   try {
     bytes = fs.statSync(dbPath).size;
   } catch {
-    return { path: dbPath, exists: false, bytes: 0, tables: 0, migrations: 0 };
+    return {
+      sqlite: { path: dbPath, exists: false, bytes: 0, tables: 0, migrations: 0 },
+      counts: emptyCounts,
+    };
   }
 
   let tables = 0;
   let migrations = 0;
+  const counts = { ...emptyCounts };
   let db: BunDatabase | null = null;
+  let readOk = false;
   try {
     db = new BunDatabase(dbPath, { readonly: true, create: false });
+    db.exec('PRAGMA busy_timeout = 3000;');
     const tRow = db
       .prepare("SELECT COUNT(*) as cnt FROM sqlite_master WHERE type = 'table'")
       .get() as { cnt: number } | null;
     tables = tRow?.cnt ?? 0;
-    try {
-      const mRow = db.prepare('SELECT COUNT(*) as cnt FROM migrations').get() as { cnt: number } | null;
-      migrations = mRow?.cnt ?? 0;
-    } catch {
-      // migrations table may not exist yet during initial boot
-    }
+
+    const safeCount = (sql: string): number => {
+      try {
+        const row = db!.prepare(sql).get() as { cnt: number } | null;
+        return row?.cnt ?? 0;
+      } catch {
+        return 0;
+      }
+    };
+
+    migrations = safeCount('SELECT COUNT(*) as cnt FROM migrations');
+    counts.posts = safeCount("SELECT COUNT(*) as cnt FROM posts WHERE type = 'post'");
+    counts.pages = safeCount("SELECT COUNT(*) as cnt FROM posts WHERE type = 'page'");
+    counts.tags = safeCount('SELECT COUNT(*) as cnt FROM tags');
+    counts.members = safeCount('SELECT COUNT(*) as cnt FROM members');
+    counts.users = safeCount("SELECT COUNT(*) as cnt FROM users WHERE status = 'active'");
+    readOk = tables > 0;
   } catch {
     // ignore transient busy/uninitialized db reads
   } finally {
@@ -193,7 +230,20 @@ function inspectSqlite(dbPath: string): GhostHealthSnapshot['sqlite'] {
       }
     }
   }
-  return { path: dbPath, exists: true, bytes, tables, migrations };
+  if (!readOk && lastGoodSqlite && lastGoodSqlite.sqlite.path === dbPath) {
+    return {
+      sqlite: { ...lastGoodSqlite.sqlite, bytes },
+      counts: { ...lastGoodSqlite.counts },
+    };
+  }
+  const result = {
+    sqlite: { path: dbPath, exists: true, bytes, tables, migrations },
+    counts,
+  };
+  if (readOk) {
+    lastGoodSqlite = result;
+  }
+  return result;
 }
 
 export class GhostService {
@@ -247,6 +297,18 @@ export class GhostService {
     return this.status;
   }
 
+  public getDataDir(): string {
+    return this.dataDir;
+  }
+
+  public getDbPath(): string {
+    return this.dbPath;
+  }
+
+  public getVendorDir(): string {
+    return this.vendorDir;
+  }
+
   public async waitUntilReady(timeoutMs = 25_000): Promise<boolean> {
     if (this.isReady()) return true;
     if (this.status === 'error' || this.status === 'stopped') return false;
@@ -258,7 +320,8 @@ export class GhostService {
   }
 
   private pushLog(line: string): void {
-    const clean = line.replace(/\r$/, '');
+    // Strip ANSI escape codes so Studio log viewer renders cleanly
+    const clean = line.replace(/\u001b\[[0-9;]*m/g, '').replace(/\r$/, '');
     if (!clean) return;
     this.logs.push(clean);
     if (this.logs.length > MAX_LOG_LINES) {
@@ -551,10 +614,53 @@ export class GhostService {
     this.status = 'stopped';
   }
 
+  private restartPromise: Promise<{
+    previousPid: number | null;
+    newPid: number | null;
+    restartMs: number;
+    health: GhostHealthSnapshot;
+  }> | null = null;
+
+  public async restart(): Promise<{
+    previousPid: number | null;
+    newPid: number | null;
+    restartMs: number;
+    health: GhostHealthSnapshot;
+  }> {
+    if (this.restartPromise) {
+      return this.restartPromise;
+    }
+    this.restartPromise = (async () => {
+      const t0 = Date.now();
+      const previousPid = this.proc?.pid ?? null;
+      this.pushLog(`[dopame-ghost] Graceful restart requested (previous pid=${previousPid ?? 'none'})`);
+      await this.stop();
+      await this.start();
+      const restartMs = Date.now() - t0;
+      const health = this.getHealthSnapshot();
+      this.pushLog(
+        `[dopame-ghost] Graceful restart complete in ${restartMs}ms (new pid=${health.pid ?? 'none'})`,
+      );
+      return {
+        previousPid,
+        newPid: health.pid,
+        restartMs,
+        health,
+      };
+    })();
+    try {
+      return await this.restartPromise;
+    } finally {
+      this.restartPromise = null;
+    }
+  }
+
   public getHealthSnapshot(): GhostHealthSnapshot {
+    const { sqlite, counts } = inspectSqlite(this.dbPath);
     return {
       status: this.status,
       ready: this.isReady(),
+      setupComplete: counts.users > 0,
       pid: this.proc?.pid ?? null,
       port: this.ghostPort,
       publicUrl: this.publicUrl,
@@ -563,7 +669,8 @@ export class GhostService {
       bootMs: this.bootMs,
       uptimeMs: Date.now() - this.startedAt,
       lastError: this.lastError,
-      sqlite: inspectSqlite(this.dbPath),
+      sqlite,
+      counts,
       images: {
         dir: path.join(this.contentDir, 'images'),
         ...countDirFiles(path.join(this.contentDir, 'images')),

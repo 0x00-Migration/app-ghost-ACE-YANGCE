@@ -5,12 +5,203 @@
   "label": "Ghost",
   "icon": "accessories-text-editor",
   "entry": "/",
+  "public": "public",
   "size": [1280, 860],
   "backend": {
     "entry": "src/server.ts",
     "port": 3000,
-    "files": ["vendor/ghost"]
+    "files": ["vendor/ghost", "src/studio"]
   },
+  "actions": [
+    {
+      "name": "get_site_health",
+      "description": "Inspect live Ghost runtime status, dynamic port, PID, uptime, setup status, SQLite table/migration counts, content/member totals, and local image storage metrics.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "string" },
+          "ready": { "type": "boolean" },
+          "setupComplete": { "type": "boolean" },
+          "pid": { "type": ["integer", "null"] },
+          "port": { "type": ["integer", "null"] },
+          "sqlite": { "type": "object" },
+          "counts": { "type": "object" },
+          "images": { "type": "object" }
+        }
+      },
+      "annotations": {
+        "readOnly": true,
+        "toolRisk": "readOnly"
+      }
+    },
+    {
+      "name": "create_and_publish_post",
+      "description": "Create a Ghost blog post (published or draft) from Markdown or plain text, attach an optional tag, and optionally generate and upload a local PNG cover image via Sharp.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["title", "content"],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Title of the blog post"
+          },
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Post body in Markdown or plain text"
+          },
+          "tag": {
+            "type": "string",
+            "description": "Optional tag name (or comma-separated tag names)"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["published", "draft"],
+            "default": "published",
+            "description": "Whether to publish immediately or save as draft"
+          },
+          "generateImage": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether to auto-generate and attach a local 1200x630 PNG cover image"
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "slug": { "type": "string" },
+          "status": { "type": "string" },
+          "url": { "type": "string" },
+          "editorUrl": { "type": "string" },
+          "featureImage": { "type": ["string", "null"] },
+          "tags": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    {
+      "name": "create_page_and_tag",
+      "description": "Create a standalone published Ghost page, a Ghost tag, or both together (provide at least one of pageTitle or tagName).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pageTitle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Title of the static Ghost page to create"
+          },
+          "pageSlug": {
+            "type": "string",
+            "description": "Optional URL slug for the page"
+          },
+          "pageContent": {
+            "type": "string",
+            "description": "Optional Markdown or plain text body for the page"
+          },
+          "tagName": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Name of the Ghost tag to create (or reuse if slug exists)"
+          },
+          "tagSlug": {
+            "type": "string",
+            "description": "Optional URL slug for the tag"
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "tag": { "type": ["object", "null"] },
+          "page": { "type": ["object", "null"] }
+        }
+      }
+    },
+    {
+      "name": "update_site_branding",
+      "description": "Update Ghost publication title, description, and/or hex accent color (provide at least one field; accentColor must match ^#[0-9a-fA-F]{6}$).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "New Ghost site title"
+          },
+          "description": {
+            "type": "string",
+            "description": "New Ghost site description"
+          },
+          "accentColor": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "description": "6-digit hex accent color, e.g. #2563EB"
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string" },
+          "description": { "type": "string" },
+          "accentColor": { "type": "string" },
+          "lang": { "type": "string" },
+          "url": { "type": "string" }
+        }
+      }
+    },
+    {
+      "name": "create_member",
+      "description": "Register a new local Ghost member/subscriber with name, valid email address, optional note, and optional labels (no outbound email required).",
+      "inputSchema": {
+        "type": "object",
+        "required": ["name", "email"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Member full name"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "description": "Valid member email address"
+          },
+          "note": {
+            "type": "string",
+            "description": "Optional internal note about this member"
+          },
+          "labels": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Optional list of member label names"
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "email": { "type": "string" },
+          "note": { "type": ["string", "null"] },
+          "labels": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  ],
   "capabilities": {},
   "optional": [],
   "services": [],

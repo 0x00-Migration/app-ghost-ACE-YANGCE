@@ -1,12 +1,32 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { GhostService } from './services/ghost';
+import { GhostApiBridge, GhostBridgeError } from './services/ghost-api';
 
 const PORT = Number(process.env.PORT || 3000);
 const ghost = new GhostService({ gatewayPort: PORT });
+const ghostApi = new GhostApiBridge(ghost);
 
 // Start Ghost immediately in background so the gateway responds to health/UI probes with zero delay
 ghost.start().catch((err) => {
   console.error('[dopame-ghost] Failed to start Ghost:', err);
 });
+
+function resolveStudioDir(): string {
+  const candidates = [
+    path.resolve(import.meta.dir, 'studio'),
+    path.resolve(process.cwd(), 'src', 'studio'),
+    path.resolve(import.meta.dir, '..', 'src', 'studio'),
+  ];
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, 'index.html'))) {
+      return dir;
+    }
+  }
+  return candidates[0];
+}
+
+const STUDIO_DIR = resolveStudioDir();
 
 const HOP_BY_HOP_HEADERS = new Set([
   'connection',
@@ -18,6 +38,175 @@ const HOP_BY_HOP_HEADERS = new Set([
   'transfer-encoding',
   'upgrade',
 ]);
+
+function isAcdeRuntime(request: Request, url: URL): boolean {
+  if (process.env.ACDE_APP_SOCKETS || process.env.ACDE_APP_CHANNEL) {
+    return true;
+  }
+  const host = (request.headers.get('host') || url.hostname || '').toLowerCase();
+  return host === 'acde.local' || host.startsWith('acde.local:');
+}
+
+function injectScriptsIntoHtml(html: string, includeAcdeActions: boolean): string {
+  const tags = [
+    '<script defer src="/_studio/dopame-inject.js"></script>',
+    includeAcdeActions ? '<script type="module" src="/acde-actions.js"></script>' : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  if (/<\/body>/i.test(html)) {
+    return html.replace(/<\/body>/i, `${tags}\n</body>`);
+  }
+  return `${html}\n${tags}`;
+}
+
+function serveStudioAsset(filename: string, contentType: string, includeAcdeActions = false): Response {
+  const fullPath = path.join(STUDIO_DIR, filename);
+  if (!fs.existsSync(fullPath)) {
+    return new Response('Studio asset not found', { status: 404 });
+  }
+  let body = fs.readFileSync(fullPath, 'utf8');
+  if (filename === 'index.html' && includeAcdeActions) {
+    body = body.replace(
+      /<\/head>/i,
+      '    <script type="module" src="/acde-actions.js"></script>\n  </head>',
+    );
+  }
+  return new Response(body, {
+    status: 200,
+    headers: {
+      'content-type': contentType,
+      'cache-control': 'no-cache',
+    },
+  });
+}
+
+async function readJsonBody(request: Request): Promise<Record<string, unknown>> {
+  const text = await request.text();
+  if (!text.trim()) return {};
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+    throw new GhostBridgeError('INVALID_JSON', 'Request body must be a JSON object.', 400);
+  } catch (err) {
+    if (err instanceof GhostBridgeError) throw err;
+    throw new GhostBridgeError('INVALID_JSON', 'Malformed JSON request body.', 400);
+  }
+}
+
+function errorToResponse(err: unknown, asActionResult = false): Response {
+  if (err instanceof GhostBridgeError) {
+    return Response.json(
+      asActionResult
+        ? { error: { code: err.code, message: err.message } }
+        : { error: { code: err.code, message: err.message } },
+      { status: err.statusCode, headers: { 'cache-control': 'no-store' } },
+    );
+  }
+  const msg = err instanceof Error ? err.message : String(err);
+  return Response.json(
+    { error: { code: 'INTERNAL_ERROR', message: msg } },
+    { status: 500, headers: { 'cache-control': 'no-store' } },
+  );
+}
+
+async function handleAction(actionName: string, request: Request): Promise<Response> {
+  if (request.method.toUpperCase() !== 'POST') {
+    return Response.json(
+      { error: { code: 'METHOD_NOT_ALLOWED', message: 'Actions require POST.' } },
+      { status: 405 },
+    );
+  }
+
+  try {
+    const args = await readJsonBody(request);
+
+    switch (actionName) {
+      case 'get_site_health': {
+        const health = ghost.getHealthSnapshot();
+        return Response.json(
+          {
+            ok: true,
+            output: {
+              status: health.status,
+              ready: health.ready,
+              setupComplete: health.setupComplete,
+              pid: health.pid,
+              port: health.port,
+              publicUrl: health.publicUrl,
+              bootMs: health.bootMs,
+              uptimeMs: health.uptimeMs,
+              sqlite: {
+                exists: health.sqlite.exists,
+                bytes: health.sqlite.bytes,
+                tables: health.sqlite.tables,
+                migrations: health.sqlite.migrations,
+              },
+              counts: health.counts,
+              images: {
+                count: health.images.count,
+                totalBytes: health.images.totalBytes,
+              },
+            },
+          },
+          { headers: { 'cache-control': 'no-store' } },
+        );
+      }
+
+      case 'create_and_publish_post': {
+        const output = await ghostApi.createAndPublishPost({
+          title: args.title as string,
+          content: args.content as string,
+          tag: args.tag as string | undefined,
+          status: args.status as 'published' | 'draft' | undefined,
+          generateImage: Boolean(args.generateImage),
+        });
+        return Response.json({ ok: true, output }, { headers: { 'cache-control': 'no-store' } });
+      }
+
+      case 'create_page_and_tag': {
+        const output = await ghostApi.createPageAndTag({
+          pageTitle: args.pageTitle as string | undefined,
+          pageSlug: args.pageSlug as string | undefined,
+          pageContent: args.pageContent as string | undefined,
+          tagName: args.tagName as string | undefined,
+          tagSlug: args.tagSlug as string | undefined,
+        });
+        return Response.json({ ok: true, output }, { headers: { 'cache-control': 'no-store' } });
+      }
+
+      case 'update_site_branding': {
+        const output = await ghostApi.updateSiteBranding({
+          title: args.title as string | undefined,
+          description: args.description as string | undefined,
+          accentColor: args.accentColor as string | undefined,
+        });
+        return Response.json({ ok: true, output }, { headers: { 'cache-control': 'no-store' } });
+      }
+
+      case 'create_member': {
+        const output = await ghostApi.createMember({
+          name: args.name as string,
+          email: args.email as string,
+          note: args.note as string | undefined,
+          labels: Array.isArray(args.labels) ? (args.labels as string[]) : undefined,
+        });
+        return Response.json({ ok: true, output }, { headers: { 'cache-control': 'no-store' } });
+      }
+
+      default:
+        return Response.json(
+          { error: { code: 'NO_ACTION', message: `Unknown action: ${actionName}` } },
+          { status: 404, headers: { 'cache-control': 'no-store' } },
+        );
+    }
+  } catch (err) {
+    return errorToResponse(err, true);
+  }
+}
 
 function renderBootLoadingHtml(status: string, lastError: string | null): string {
   const escapedError = lastError
@@ -212,6 +401,25 @@ async function proxyToGhost(request: Request): Promise<Response> {
     responseHeaders.append('set-cookie', isHttp ? stripSecureFromCookie(cookie) : cookie);
   }
 
+  const contentType = (upstreamRes.headers.get('content-type') || '').toLowerCase();
+  const isInjectableHtml =
+    method === 'GET' &&
+    upstreamRes.status === 200 &&
+    contentType.includes('text/html') &&
+    !incomingUrl.pathname.startsWith('/ghost/api/') &&
+    !incomingUrl.pathname.startsWith('/content/') &&
+    !incomingUrl.pathname.startsWith('/assets/');
+
+  if (isInjectableHtml) {
+    const rawHtml = await upstreamRes.text();
+    const enhancedHtml = injectScriptsIntoHtml(rawHtml, isAcdeRuntime(request, incomingUrl));
+    return new Response(enhancedHtml, {
+      status: upstreamRes.status,
+      statusText: upstreamRes.statusText,
+      headers: responseHeaders,
+    });
+  }
+
   return new Response(method === 'HEAD' ? null : upstreamRes.body, {
     status: upstreamRes.status,
     statusText: upstreamRes.statusText,
@@ -225,13 +433,153 @@ const server = Bun.serve({
   idleTimeout: 60,
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    const method = request.method.toUpperCase();
 
+    // Standalone fallback when running outside acde_host (acde_host serves static public/acde-actions.js directly)
+    if (url.pathname === '/acde-actions.js') {
+      return new Response('/* acde:actions bridge active only inside Dopame OS runtime */\n', {
+        status: 200,
+        headers: {
+          'content-type': 'application/javascript; charset=utf-8',
+          'cache-control': 'no-cache',
+        },
+      });
+    }
+
+    // Ghost Publishing Studio UI & injector assets
+    if (url.pathname === '/_studio' || url.pathname === '/_studio/') {
+      return serveStudioAsset(
+        'index.html',
+        'text/html; charset=utf-8',
+        isAcdeRuntime(request, url),
+      );
+    }
+    if (url.pathname === '/_studio/studio.css') {
+      return serveStudioAsset('studio.css', 'text/css; charset=utf-8');
+    }
+    if (url.pathname === '/_studio/studio.js') {
+      return serveStudioAsset('studio.js', 'application/javascript; charset=utf-8');
+    }
+    if (url.pathname === '/_studio/dopame-inject.js') {
+      return serveStudioAsset('dopame-inject.js', 'application/javascript; charset=utf-8');
+    }
+
+    // Health & runtime control endpoints (work even before Ghost setup)
     if (url.pathname === '/api/dopame/health') {
       return Response.json(ghost.getHealthSnapshot(), {
         headers: { 'cache-control': 'no-store' },
       });
     }
 
+    if (url.pathname === '/api/dopame/restart' && method === 'POST') {
+      try {
+        ghostApi.clearKeyCache();
+        const result = await ghost.restart();
+        return Response.json(
+          { ok: true, ...result },
+          { headers: { 'cache-control': 'no-store' } },
+        );
+      } catch (err) {
+        return errorToResponse(err);
+      }
+    }
+
+    // Standard Dopame OS Actions backend dispatcher
+    if (url.pathname.startsWith('/api/actions/')) {
+      const actionName = decodeURIComponent(url.pathname.slice('/api/actions/'.length));
+      return handleAction(actionName, request);
+    }
+
+    // Studio API endpoints
+    if (url.pathname === '/api/dopame/studio/branding') {
+      try {
+        if (method === 'GET') {
+          const branding = await ghostApi.getBranding();
+          return Response.json(branding, { headers: { 'cache-control': 'no-store' } });
+        }
+        if (method === 'PUT' || method === 'POST') {
+          const body = await readJsonBody(request);
+          const branding = await ghostApi.updateSiteBranding({
+            title: body.title as string | undefined,
+            description: body.description as string | undefined,
+            accentColor: body.accentColor as string | undefined,
+          });
+          return Response.json(branding, { headers: { 'cache-control': 'no-store' } });
+        }
+      } catch (err) {
+        return errorToResponse(err);
+      }
+    }
+
+    if (url.pathname === '/api/dopame/studio/publish' && method === 'POST') {
+      try {
+        const body = await readJsonBody(request);
+        const post = await ghostApi.createAndPublishPost({
+          title: body.title as string,
+          content: body.content as string,
+          tag: body.tag as string | undefined,
+          tags: Array.isArray(body.tags) ? (body.tags as string[]) : undefined,
+          status: body.status as 'published' | 'draft' | undefined,
+          generateImage: Boolean(body.generateImage),
+          excerpt: body.excerpt as string | undefined,
+        });
+        return Response.json({ ok: true, post }, { headers: { 'cache-control': 'no-store' } });
+      } catch (err) {
+        return errorToResponse(err);
+      }
+    }
+
+    if (url.pathname === '/api/dopame/studio/backup' && method === 'GET') {
+      try {
+        const snap = await ghostApi.exportBackupJson();
+        return Response.json(snap, { headers: { 'cache-control': 'no-store' } });
+      } catch (err) {
+        return errorToResponse(err);
+      }
+    }
+
+    if (url.pathname === '/api/dopame/studio/backup.md' && method === 'GET') {
+      try {
+        const md = await ghostApi.exportMarkdownArchive();
+        return new Response(md, {
+          status: 200,
+          headers: {
+            'content-type': 'text/markdown; charset=utf-8',
+            'cache-control': 'no-store',
+          },
+        });
+      } catch (err) {
+        return errorToResponse(err);
+      }
+    }
+
+    if (url.pathname === '/api/dopame/studio/import' && method === 'POST') {
+      try {
+        const body = await readJsonBody(request);
+        const dryRun = url.searchParams.get('dryRun') === '1';
+        const result = await ghostApi.importBackupJson(body, dryRun);
+        return Response.json(result, { headers: { 'cache-control': 'no-store' } });
+      } catch (err) {
+        return errorToResponse(err);
+      }
+    }
+
+    if (url.pathname === '/api/dopame/studio/members' && method === 'POST') {
+      try {
+        const body = await readJsonBody(request);
+        const member = await ghostApi.createMember({
+          name: body.name as string,
+          email: body.email as string,
+          note: body.note as string | undefined,
+          labels: Array.isArray(body.labels) ? (body.labels as string[]) : undefined,
+        });
+        return Response.json({ ok: true, member }, { headers: { 'cache-control': 'no-store' } });
+      } catch (err) {
+        return errorToResponse(err);
+      }
+    }
+
+    // Local offline stubs for Ghost Admin external assets
     if (url.pathname === '/api/dopame/noop.js') {
       return new Response('/* disabled in local-first Dopame OS mode */\n', {
         status: 200,
@@ -267,7 +615,7 @@ const server = Bun.serve({
     if (!ghost.isReady()) {
       const accept = request.headers.get('accept') || '';
       const isHtmlNav =
-        request.method === 'GET' &&
+        method === 'GET' &&
         (accept.includes('text/html') || url.pathname === '/' || url.pathname.startsWith('/ghost'));
       if (isHtmlNav) {
         // Hold the initial page request while Ghost completes startup (typically 2-9s) so the

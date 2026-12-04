@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Ghost Publishing Studio</title>
+    <link rel="stylesheet" href="/_studio/studio.css" />
+    <script defer src="/_studio/studio.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#studio-main" data-i18n="skipToMain">Skip to main content</a>
+
+    <header class="topbar" role="banner">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">G</div>
+          <div class="brand-text">
+            <h1 id="studio-title" data-i18n="studioTitle">Ghost Publishing Studio</h1>
+            <p class="brand-sub" data-i18n="studioSubtitle">
+              Local-First Editorial Workspace • SQLite + Ghost 6.81
+            </p>
+          </div>
+        </div>
+
+        <nav class="quick-links" aria-label="Primary navigation" data-i18n-aria="primaryNavAria">
+          <a class="nav-pill" href="/" data-i18n="navHome">Public Blog</a>
+          <a class="nav-pill" href="/ghost/" data-i18n="navAdmin">Ghost Admin</a>
+          <a class="nav-pill nav-pill-active" href="/_studio" aria-current="page" data-i18n="navStudio">Publishing Studio</a>
+          <div class="lang-switch" role="group" aria-label="Language switcher" data-i18n-aria="langSwitchAria">
+            <button type="button" id="lang-btn-zh" class="lang-btn" data-lang="zh" aria-pressed="true">中文</button>
+            <button type="button" id="lang-btn-en" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
+          </div>
+        </nav>
+      </div>
+    </header>
+
+    <div class="status-strip" role="region" aria-label="Runtime status summary" data-i18n-aria="statusStripAria">
+      <div class="status-strip-inner">
+        <div class="status-pills">
+          <span class="pill" id="pill-status"><span class="dot dot-ok" aria-hidden="true"></span><span id="pill-status-text">Ready</span></span>
+          <span class="pill" id="pill-pid">PID: —</span>
+          <span class="pill" id="pill-db">SQLite: —</span>
+          <span class="pill" id="pill-counts">—</span>
+        </div>
+        <div id="setup-banner" class="setup-banner hidden" role="alert">
+          <span data-i18n="setupBannerText">Complete initial Ghost setup before publishing.</span>
+          <a class="setup-link" href="/ghost/" data-i18n="setupBannerAction">Open Ghost Setup</a>
+        </div>
+      </div>
+    </div>
+
+    <main id="studio-main" class="studio-main" tabindex="-1">
+      <nav class="feature-tabs" role="tablist" aria-label="Studio workspace modules" data-i18n-aria="featureTabsAria">
+        <button type="button" role="tab" id="tab-templates" class="tab-btn active" aria-selected="true" aria-controls="panel-templates" data-panel="templates">
+          <span class="tab-num" aria-hidden="true">01</span>
+          <span data-i18n="tabTemplates">Templates &amp; Publisher</span>
+        </button>
+        <button type="button" role="tab" id="tab-branding" class="tab-btn" aria-selected="false" aria-controls="panel-branding" data-panel="branding">
+          <span class="tab-num" aria-hidden="true">02</span>
+          <span data-i18n="tabBranding">Branding &amp; Accent Studio</span>
+        </button>
+        <button type="button" role="tab" id="tab-backup" class="tab-btn" aria-selected="false" aria-controls="panel-backup" data-panel="backup">
+          <span class="tab-num" aria-hidden="true">03</span>
+          <span data-i18n="tabBackup">Backup &amp; JSON Importer</span>
+        </button>
+        <button type="button" role="tab" id="tab-health" class="tab-btn" aria-selected="false" aria-controls="panel-health" data-panel="health">
+          <span class="tab-num" aria-hidden="true">04</span>
+          <span data-i18n="tabHealth">Health &amp; SQLite Monitor</span>
+        </button>
+      </nav>
+
+      <!-- FEATURE 1: Templates & 1-Click Illustrated Publisher -->
+      <section id="panel-templates" class="panel" role="tabpanel" aria-labelledby="tab-templates">
+        <div class="panel-header">
+          <div>
+            <h2 data-i18n="feat1Heading">Curated Post Templates &amp; 1-Click Illustrated Publisher</h2>
+            <p class="panel-desc" data-i18n="feat1Desc">
+              Start from a structured bilingual editorial blueprint, optionally generate a local PNG cover image via Sharp, and publish directly into Ghost.
+            </p>
+          </div>
+        </div>
+
+        <div class="template-grid" id="template-cards" role="list" aria-label="Editorial templates" data-i18n-aria="templateListAria"></div>
+
+        <form id="publish-form" class="card form-card" novalidate>
+          <h3 data-i18n="composerTitle">Post Composer</h3>
+          <div class="form-grid-2">
+            <div class="field">
+              <label for="post-title" data-i18n="labelPostTitle">Post Title</label>
+              <input id="post-title" name="title" type="text" required autocomplete="off" data-i18n-placeholder="phPostTitle" placeholder="Enter post title" />
+            </div>
+            <div class="field">
+              <label for="post-tags" data-i18n="labelPostTags">Tags (comma separated)</label>
+              <input id="post-tags" name="tags" type="text" autocomplete="off" data-i18n-placeholder="phPostTags" placeholder="Engineering, Release" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="post-content" data-i18n="labelPostContent">Content (Markdown or plain text)</label>
+            <textarea id="post-content" name="content" rows="6" required data-i18n-placeholder="phPostContent" placeholder="Write Markdown content..."></textarea>
+          </div>
+
+          <div class="form-row-inline">
+            <div class="field field-compact">
+              <label for="post-status" data-i18n="labelPostStatus">Publish Mode</label>
+              <select id="post-status" name="status">
+                <option value="published" data-i18n="optPublished">Publish immediately</option>
+                <option value="draft" data-i18n="optDraft">Save as draft</option>
+              </select>
+            </div>
+
+            <label class="checkbox-card" for="post-gen-image">
+              <input id="post-gen-image" name="generateImage" type="checkbox" checked />
+              <span data-i18n="labelGenCover">Auto-generate local PNG cover image (1200×630)</span>
+            </label>
+
+            <button type="submit" id="btn-publish-post" class="btn btn-primary" data-i18n="btnPublishPost">
+              Publish to Ghost
+            </button>
+          </div>
+
+          <div id="publish-result" class="result-box hidden" role="status" aria-live="polite"></div>
+        </form>
+      </section>
+
+      <!-- FEATURE 2: Site Branding & Accent Color Live Palette Studio -->
+      <section id="panel-branding" class="panel hidden" role="tabpanel" aria-labelledby="tab-branding">
+        <div class="panel-header">
+          <div>
+            <h2 data-i18n="feat2Heading">Site Branding &amp; Accent Color Live Palette Studio</h2>
+            <p class="panel-desc" data-i18n="feat2Desc">
+              Preview your publication identity with curated high-contrast palettes, inspect live WCAG contrast ratios, and sync directly to Ghost settings.
+            </p>
+          </div>
+          <button type="button" id="btn-reload-branding" class="btn btn-secondary" data-i18n="btnReloadBranding">
+            Reload from Ghost
+          </button>
+        </div>
+
+        <div class="branding-layout">
+          <form id="branding-form" class="card form-card" novalidate>
+            <h3 data-i18n="brandingFormTitle">Publication Identity</h3>
+
+            <div class="field">
+              <label for="brand-title" data-i18n="labelSiteTitle">Site Title</label>
+              <input id="brand-title" name="title" type="text" required autocomplete="off" />
+            </div>
+
+            <div class="field">
+              <label for="brand-desc" data-i18n="labelSiteDesc">Site Description</label>
+              <textarea id="brand-desc" name="description" rows="2"></textarea>
+            </div>
+
+            <div class="field">
+              <label for="brand-color-hex" data-i18n="labelAccentColor">Accent Color (Hex)</label>
+              <div class="color-input-row">
+                <input id="brand-color-picker" type="color" aria-label="Accent color picker" data-i18n-aria="accentPickerAria" value="#2563EB" />
+                <input id="brand-color-hex" name="accentColor" type="text" maxlength="7" value="#2563EB" pattern="^#[0-9a-fA-F]{6}$" required />
+              </div>
+            </div>
+
+            <div class="palette-section">
+              <p class="small-label" data-i18n="curatedPalettesLabel">Curated High-Contrast Palettes</p>
+              <div id="palette-swatches" class="palette-grid" role="group" aria-label="Curated color palettes" data-i18n-aria="paletteGroupAria"></div>
+            </div>
+
+            <div class="wcag-grid" aria-live="polite">
+              <div class="wcag-card">
+                <span class="wcag-label" data-i18n="wcagWhiteLabel">White Text on Accent</span>
+                <strong id="wcag-white-ratio">—</strong>
+                <span id="wcag-white-badge" class="badge">—</span>
+              </div>
+              <div class="wcag-card">
+                <span class="wcag-label" data-i18n="wcagLightLabel">Accent on Light Surface</span>
+                <strong id="wcag-light-ratio">—</strong>
+                <span id="wcag-light-badge" class="badge">—</span>
+              </div>
+            </div>
+
+            <div class="form-actions">
+              <button type="submit" id="btn-save-branding" class="btn btn-primary" data-i18n="btnSaveBranding">
+                Apply Branding to Ghost
+              </button>
+              <a class="btn btn-secondary" href="/" data-i18n="btnViewBlog">View Live Blog</a>
+            </div>
+
+            <div id="branding-result" class="result-box hidden" role="status" aria-live="polite"></div>
+          </form>
+
+          <aside class="card preview-card" aria-label="Live blog branding preview" data-i18n-aria="brandingPreviewAria">
+            <h3 data-i18n="previewHeading">Live Blog Header &amp; Card Preview</h3>
+            <div class="mini-browser">
+              <div class="mini-bar">
+                <span class="mini-dot" aria-hidden="true"></span>
+                <span class="mini-dot" aria-hidden="true"></span>
+                <span class="mini-dot" aria-hidden="true"></span>
+                <span class="mini-url" id="preview-url">http://127.0.0.1:3000/</span>
+              </div>
+              <div class="mini-hero" id="preview-hero">
+                <span class="mini-kicker" id="preview-kicker" data-i18n="previewKicker">FEATURED PUBLICATION</span>
+                <h4 id="preview-title">Ghost Publication</h4>
+                <p id="preview-desc">Independent publishing powered by local SQLite.</p>
+                <div class="mini-cta-row">
+                  <span class="mini-btn" id="preview-cta" data-i18n="previewCta">Subscribe</span>
+                  <span class="mini-link" id="preview-link" data-i18n="previewLink">Read latest issue →</span>
+                </div>
+              </div>
+              <div class="mini-article">
+                <div class="mini-tag" id="preview-tag" data-i18n="previewTag">Editorial</div>
+                <strong data-i18n="previewCardTitle">Local-First Architecture Notes</strong>
+                <p data-i18n="previewCardExcerpt">Fast startup, predictable storage, and instant branding sync across every page.</p>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- FEATURE 3: Content & Members Backup / Export & JSON Importer -->
+      <section id="panel-backup" class="panel hidden" role="tabpanel" aria-labelledby="tab-backup">
+        <div class="panel-header">
+          <div>
+            <h2 data-i18n="feat3Heading">Content &amp; Members Backup, Export &amp; Incremental Importer</h2>
+            <p class="panel-desc" data-i18n="feat3Desc">
+              Export clean snapshots (excluding secrets and password hashes) as portable JSON or Markdown, and validate or incrementally import backups without duplicating existing slugs or emails.
+            </p>
+          </div>
+        </div>
+
+        <div class="backup-grid">
+          <div class="card">
+            <h3 data-i18n="exportTitle">1-Click Portable Export</h3>
+            <p class="muted" data-i18n="exportDesc">
+              Includes site branding, posts, pages, tags, and member directory. Admin credentials, sessions, and API secrets are never exported.
+            </p>
+            <div class="export-actions">
+              <button type="button" id="btn-export-json" class="btn btn-primary" data-i18n="btnExportJson">
+                Download JSON Snapshot (.json)
+              </button>
+              <button type="button" id="btn-export-md" class="btn btn-secondary" data-i18n="btnExportMd">
+                Download Markdown Archive (.md)
+              </button>
+              <button type="button" id="btn-preview-backup" class="btn btn-secondary" data-i18n="btnLoadSnapshot">
+                Load Live Snapshot into Editor
+              </button>
+            </div>
+            <div id="export-result" class="result-box hidden" role="status" aria-live="polite"></div>
+          </div>
+
+          <div class="card">
+            <h3 data-i18n="importTitle">JSON Validator &amp; Incremental Importer</h3>
+            <div class="field">
+              <label for="backup-file" data-i18n="labelBackupFile">Upload Backup JSON File</label>
+              <input id="backup-file" type="file" accept=".json,application/json" />
+            </div>
+            <div class="field">
+              <label for="backup-json-input" data-i18n="labelBackupJson">Backup JSON Payload (dopame-ghost-backup/v1)</label>
+              <textarea id="backup-json-input" rows="8" data-i18n-placeholder="phBackupJson" placeholder='{"schema":"dopame-ghost-backup/v1","tags":[],"pages":[],"posts":[],"members":[]}'></textarea>
+            </div>
+            <div class="form-actions">
+              <button type="button" id="btn-validate-backup" class="btn btn-secondary" data-i18n="btnValidateBackup">
+                Validate &amp; Dry-Run
+              </button>
+              <button type="button" id="btn-import-backup" class="btn btn-primary" data-i18n="btnImportBackup">
+                Incremental Import
+              </button>
+            </div>
+            <div id="import-result" class="result-box hidden" role="status" aria-live="polite"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- FEATURE 4: Ghost & bun:sqlite Live Health & Storage Monitor -->
+      <section id="panel-health" class="panel hidden" role="tabpanel" aria-labelledby="tab-health">
+        <div class="panel-header">
+          <div>
+            <h2 data-i18n="feat4Heading">Ghost &amp; bun:sqlite Live Health &amp; Storage Monitor</h2>
+            <p class="panel-desc" data-i18n="feat4Desc">
+              Inspect live process metrics, SQLite tables and migrations, media disk usage, recent runtime logs, and trigger a graceful zero-data-loss restart.
+            </p>
+          </div>
+          <div class="health-controls">
+            <label class="checkbox-card" for="health-autorefresh">
+              <input id="health-autorefresh" type="checkbox" checked />
+              <span data-i18n="labelAutoRefresh">Auto-refresh (5s)</span>
+            </label>
+            <button type="button" id="btn-refresh-health" class="btn btn-secondary" data-i18n="btnRefreshNow">
+              Refresh Now
+            </button>
+            <button type="button" id="btn-restart-ghost" class="btn btn-danger" data-i18n="btnRestartGhost">
+              Restart Ghost Gracefully
+            </button>
+          </div>
+        </div>
+
+        <div id="restart-result" class="result-box hidden" role="status" aria-live="polite"></div>
+
+        <div class="metrics-grid" id="health-metrics" aria-label="Live runtime metrics" data-i18n-aria="metricsGridAria">
+          <div class="metric-card">
+            <span class="metric-label" data-i18n="metricStatus">Runtime Status</span>
+            <strong class="metric-value" id="m-status">—</strong>
+            <span class="metric-sub" id="m-setup">—</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label" data-i18n="metricProc">Process &amp; Port</span>
+            <strong class="metric-value" id="m-pid">—</strong>
+            <span class="metric-sub" id="m-uptime">—</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label" data-i18n="metricDb">SQLite Database</span>
+            <strong class="metric-value" id="m-db-size">—</strong>
+            <span class="metric-sub" id="m-db-schema">—</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label" data-i18n="metricEntities">Content &amp; Members</span>
+            <strong class="metric-value" id="m-entities">—</strong>
+            <span class="metric-sub" id="m-entities-detail">—</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label" data-i18n="metricImages">Local Images Storage</span>
+            <strong class="metric-value" id="m-images-count">—</strong>
+            <span class="metric-sub" id="m-images-size">—</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label" data-i18n="metricBoot">Last Boot Time</span>
+            <strong class="metric-value" id="m-boot">—</strong>
+            <span class="metric-sub" id="m-data-dir">—</span>
+          </div>
+        </div>
+
+        <div class="card log-card">
+          <div class="log-header">
+            <h3 data-i18n="logsTitle">Recent Ghost Runtime Logs (Last 50 Lines)</h3>
+            <span class="muted" id="logs-updated-at">—</span>
+          </div>
+          <pre id="health-logs" class="log-viewer" tabindex="0" aria-label="Ghost runtime log output" data-i18n-aria="logViewerAria"></pre>
+        </div>
+      </section>
+    </main>
+
+    <footer class="studio-footer" role="contentinfo">
+      <div class="footer-inner">
+        <span data-i18n="footerCredit">Ghost 6.81 (MIT License) • Local-First Dopame OS Edition</span>
+        <span data-i18n="footerStack">Powered by Bun + bun:sqlite + Sharp</span>
+      </div>
+    </footer>
+  </body>
+</html>
