@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "acdev dev",
     "build": "acdev build",
-    "check": "acdev check"
+    "check": "acdev check",
+    "test": "bun test ./tests/better-sqlite3-shim.test.ts"
   },
   "devDependencies": {
     "@acde/api": "file:./.acde-sdk"

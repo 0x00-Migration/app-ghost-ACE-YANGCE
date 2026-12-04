@@ -1,0 +1,8 @@
+{
+  "name": "better-sqlite3",
+  "version": "13.1.1-bun-sqlite-shim.0",
+  "description": "Pure-JS better-sqlite3 compatibility shim backed by Bun built-in bun:sqlite",
+  "type": "commonjs",
+  "main": "index.js",
+  "license": "MIT"
+}

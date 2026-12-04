@@ -1,0 +1,13 @@
+--- a/lib/utils.js
++++ b/lib/utils.js
+@@ -179,7 +179,9 @@
+         migrations.set(name, { name, file });
+     }
+ 
+-    return [...migrations.values()];
++    return [...migrations.values()].sort((a, b) =>
++        a.name < b.name ? -1 : a.name > b.name ? 1 : 0
++    );
+ }
+ 
+ /**
