@@ -319,9 +319,21 @@ export class GhostService {
     ]);
   }
 
+  private sanitizeLogLine(line: string): string {
+    // Strip ANSI color escape codes and redact host-specific user paths for clean UI logs
+    let clean = line.replace(/\u001b\[[0-9;]*m/g, '').replace(/\r$/, '');
+    if (this.vendorDir) {
+      clean = clean.split(this.vendorDir).join('<vendor>');
+    }
+    if (this.dataDir) {
+      clean = clean.split(this.dataDir).join('<data>');
+    }
+    clean = clean.replace(/\/(?:Users|home)\/[^/\s:)"']+/g, '~');
+    return clean;
+  }
+
   private pushLog(line: string): void {
-    // Strip ANSI escape codes so Studio log viewer renders cleanly
-    const clean = line.replace(/\u001b\[[0-9;]*m/g, '').replace(/\r$/, '');
+    const clean = this.sanitizeLogLine(line);
     if (!clean) return;
     this.logs.push(clean);
     if (this.logs.length > MAX_LOG_LINES) {
@@ -374,6 +386,9 @@ export class GhostService {
         embedPreviewUrl: '',
       },
       sendWelcomeEmail: false,
+      mail: {
+        transport: 'Stub',
+      },
       updateCheck: {
         enabled: false,
       },
@@ -433,6 +448,7 @@ export class GhostService {
       security__staffDeviceVerification: 'false',
       security__embedPreviewUrl: '',
       sendWelcomeEmail: 'false',
+      mail__transport: 'Stub',
       updateCheck__enabled: 'false',
       disableMigrationBackups: 'true',
       privacy__useUpdateCheck: 'false',
