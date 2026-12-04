@@ -17,6 +17,7 @@ env:
   ACDEV_DIST: https://dl.0x00.community/agentcomputer/acdev
   ACDEV_INSTALL_SHA256: decd30931eb5dc28fa962fd41ee4c4e6c3c3e7c405ab5c7619fc2ee88e4ea783
   npm_config_manage_package_manager_versions: "false"
+  pnpm_config_manage_package_manager_versions: "false"
   pnpm_config_verify_deps_before_run: "false"
   pnpm_config_enable_global_virtual_store: "false"
 
@@ -36,12 +37,12 @@ jobs:
       - name: Install pnpm 12.16.1
         run: |
           npm install -g pnpm@12.16.1
-          pnpm --version
+          (cd /tmp && pnpm --version)
 
       - name: Get pnpm store directory
         id: pnpm-cache
         shell: bash
-        run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+        run: echo "STORE_PATH=$(cd /tmp && pnpm store path --silent)" >> "$GITHUB_OUTPUT"
 
       - name: Cache pnpm store
         uses: actions/cache@v4

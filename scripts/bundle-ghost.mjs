@@ -334,6 +334,7 @@ function main() {
   const env = {
     ...process.env,
     npm_config_manage_package_manager_versions: 'false',
+    pnpm_config_manage_package_manager_versions: 'false',
     pnpm_config_enable_global_virtual_store: 'false',
     pnpm_config_verify_deps_before_run: 'false',
   };

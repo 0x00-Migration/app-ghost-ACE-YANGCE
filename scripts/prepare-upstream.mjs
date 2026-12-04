@@ -39,6 +39,7 @@ function makeBuildEnv() {
   const env = {
     ...process.env,
     npm_config_manage_package_manager_versions: 'false',
+    pnpm_config_manage_package_manager_versions: 'false',
     pnpm_config_verify_deps_before_run: 'false',
   };
   // In CI / container builds, avoid global virtual store cross-mount links
