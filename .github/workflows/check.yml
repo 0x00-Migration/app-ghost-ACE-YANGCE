@@ -13,9 +13,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  ACDEV_VERSION: 1.2.3
-  ACDEV_DIST: https://dl.0x00.community/agentcomputer/acdev
-  ACDEV_INSTALL_SHA256: decd30931eb5dc28fa962fd41ee4c4e6c3c3e7c405ab5c7619fc2ee88e4ea783
+  ACDEV_VERSION: 1.2.3-ces.7
+  ACDEV_DIST: https://dl.0x00.community/ces/acdev
+  ACDEV_INSTALL_SHA256: 80ef591a24793ff4e73805d9cc7f7c3bfb99070c99879e3efb0602917dbc4088
   npm_config_manage_package_manager_versions: "false"
   pnpm_config_manage_package_manager_versions: "false"
   pnpm_config_verify_deps_before_run: "false"
@@ -63,7 +63,7 @@ jobs:
           fi
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
-          curl -fsSL "$ACDEV_DIST/install.sh" -o "$tmp/install.sh"
+          curl -fsSL "$ACDEV_DIST/ces-7/install.sh" -o "$tmp/install.sh"
           echo "$ACDEV_INSTALL_SHA256  $tmp/install.sh" | sha256sum -c -
           sh "$tmp/install.sh" --version "$ACDEV_VERSION" --no-modify-path
           echo "$HOME/.acdev/bin" >> "$GITHUB_PATH"
